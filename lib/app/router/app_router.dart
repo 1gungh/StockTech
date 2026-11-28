@@ -18,45 +18,43 @@ import '../../features/onboarding/presentation/pages/risk_profile_review_page.da
 
 // Authentication
 import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/auth/presentation/pages/register_page.dart';
+
+// Home
+import '../../features/home/presentation/pages/home_page.dart';
+
+// Market
+import '../../features/market/presentation/pages/market_page.dart';
+
+// Stock Detail
+import '../../features/stock_detail/presentation/pages/stock_detail_page.dart';
 
 // Navigation
 import '../navigation/main_navigation_shell.dart';
 
 // Routes
 import 'app_routes.dart';
-import '../../features/auth/presentation/pages/register_page.dart';
 
 final GoRouter appRouter = GoRouter(
   initialLocation: AppRoutes.splash,
   debugLogDiagnostics: true,
-
   routes: [
-    // ==========================================
-    // APPLICATION ENTRY
-    // ==========================================
+    // Application Entry
 
     GoRoute(
       path: AppRoutes.splash,
-      builder: (context, state) {
-        return const SplashPage();
-      },
+      builder: (context, state) => const SplashPage(),
     ),
 
-    // ==========================================
-    // ONBOARDING
-    // ==========================================
+    // Onboarding
     GoRoute(
       path: AppRoutes.welcome,
-      builder: (context, state) {
-        return const WelcomePage();
-      },
+      builder: (context, state) => const WelcomePage(),
     ),
 
     GoRoute(
       path: AppRoutes.onboarding,
-      builder: (context, state) {
-        return const RiskProfilePage();
-      },
+      builder: (context, state) => const RiskProfilePage(),
     ),
 
     GoRoute(
@@ -77,14 +75,10 @@ final GoRouter appRouter = GoRouter(
       },
     ),
 
-    // ==========================================
-    // AUTHENTICATION
-    // ==========================================
+    // Authentication
     GoRoute(
       path: AppRoutes.login,
-      builder: (context, state) {
-        return const LoginPage();
-      },
+      builder: (context, state) => const LoginPage(),
     ),
 
     GoRoute(
@@ -92,46 +86,34 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const RegisterPage(),
     ),
 
-    // ==========================================
-    // MAIN APPLICATION NAVIGATION
-    // ==========================================
+    // Main Application Navigation
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return MainNavigationShell(navigationShell: navigationShell);
       },
-
       branches: [
-        // HOME
+        // Home
+
         StatefulShellBranch(
           routes: [
             GoRoute(
               path: AppRoutes.home,
-              builder: (context, state) {
-                return const FeaturePlaceholderPage(
-                  title: 'Home',
-                  description: 'StockTech Dashboard.',
-                );
-              },
+              builder: (context, state) => const HomePage(),
             ),
           ],
         ),
 
-        // MARKET
+        // Market
         StatefulShellBranch(
           routes: [
             GoRoute(
               path: AppRoutes.market,
-              builder: (context, state) {
-                return const FeaturePlaceholderPage(
-                  title: 'Pasar',
-                  description: 'Eksplorasi saham Bursa Efek Indonesia.',
-                );
-              },
+              builder: (context, state) => const MarketPage(),
             ),
           ],
         ),
 
-        // AI ANALYSIS
+        // AI Analysis
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -146,7 +128,7 @@ final GoRouter appRouter = GoRouter(
           ],
         ),
 
-        // STRATEGY LAB
+        // Strategy Lab
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -161,7 +143,7 @@ final GoRouter appRouter = GoRouter(
           ],
         ),
 
-        // WATCHLIST
+        // Watchlist
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -178,9 +160,7 @@ final GoRouter appRouter = GoRouter(
       ],
     ),
 
-    // ==========================================
-    // PROFILE
-    // ==========================================
+    // Profile
     GoRoute(
       path: AppRoutes.profile,
       builder: (context, state) {
@@ -191,25 +171,18 @@ final GoRouter appRouter = GoRouter(
       },
     ),
 
-    // ==========================================
-    // DYNAMIC STOCK DETAIL
-    // ==========================================
+    // Dynamic Stock Detail
     GoRoute(
       path: AppRoutes.stockDetail,
       builder: (context, state) {
         final ticker = state.pathParameters['ticker'] ?? '';
 
-        return FeaturePlaceholderPage(
-          title: 'Stock Detail',
-          description: 'Informasi saham $ticker.',
-        );
+        return StockDetailPage(ticker: ticker);
       },
     ),
   ],
 
-  // ==========================================
-  // ERROR HANDLING
-  // ==========================================
+  // Error Handling
   errorBuilder: (context, state) {
     return Scaffold(
       backgroundColor: AppColors.background,

@@ -11,9 +11,7 @@ class AuthTokensModel {
     required this.expiresIn,
   });
 
-  factory AuthTokensModel.fromJson(
-      Map<String, dynamic> json,
-      ) {
+  factory AuthTokensModel.fromJson(Map<String, dynamic> json) {
     return AuthTokensModel(
       accessToken: json['access_token'] as String,
       refreshToken: json['refresh_token'] as String,

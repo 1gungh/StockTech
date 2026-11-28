@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.exceptions import (
     AccountAlreadyExistsError,
+    AccountLinkRequiredError,
     AuthenticationError,
+    InvalidGoogleTokenError,
     InvalidRefreshTokenError,
 )
 
@@ -12,7 +14,9 @@ from app.database.dependencies import DatabaseSession
 
 from app.features.auth.dependencies import get_current_user
 from app.features.auth.models import User
+
 from app.features.auth.schemas.auth_request import (
+    GoogleAuthRequest,
     LoginRequest,
     RefreshTokenRequest,
     RegisterRequest,
@@ -38,11 +42,10 @@ router = APIRouter(
     "/register",
     response_model=AuthResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Register a new account",
 )
 def register(
-    request: RegisterRequest,
-    db: DatabaseSession,
+        request: RegisterRequest,
+        db: DatabaseSession,
 ) -> AuthResponse:
     service = AuthService(db)
 
@@ -63,11 +66,10 @@ def register(
 @router.post(
     "/login",
     response_model=AuthResponse,
-    summary="Authenticate an existing account",
 )
 def login(
-    request: LoginRequest,
-    db: DatabaseSession,
+        request: LoginRequest,
+        db: DatabaseSession,
 ) -> AuthResponse:
     service = AuthService(db)
 
@@ -86,13 +88,57 @@ def login(
 
 
 @router.post(
+    "/google",
+    response_model=AuthResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Sign in using Google",
+)
+def google_login(
+        request: GoogleAuthRequest,
+        db: DatabaseSession,
+) -> AuthResponse:
+    service = AuthService(db)
+
+    try:
+        return service.sign_in_with_google(
+            request.id_token,
+        )
+
+    except InvalidGoogleTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google authentication failed.",
+        )
+
+    except AccountLinkRequiredError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An account with this email already exists. "
+                "Sign in using your existing method before linking Google."
+            ),
+        )
+
+    except AccountAlreadyExistsError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account already exists. Please try signing in again.",
+        )
+
+    except AuthenticationError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is inactive.",
+        )
+
+
+@router.post(
     "/refresh",
     response_model=RefreshResponse,
-    summary="Rotate authentication tokens",
 )
 def refresh(
-    request: RefreshTokenRequest,
-    db: DatabaseSession,
+        request: RefreshTokenRequest,
+        db: DatabaseSession,
 ) -> RefreshResponse:
     service = AuthService(db)
 
@@ -111,11 +157,10 @@ def refresh(
 @router.post(
     "/logout",
     response_model=MessageResponse,
-    summary="Revoke a refresh session",
 )
 def logout(
-    request: RefreshTokenRequest,
-    db: DatabaseSession,
+        request: RefreshTokenRequest,
+        db: DatabaseSession,
 ) -> MessageResponse:
     service = AuthService(db)
 
@@ -129,13 +174,12 @@ def logout(
 @router.get(
     "/me",
     response_model=CurrentUserResponse,
-    summary="Get authenticated user",
 )
 def get_me(
-    current_user: Annotated[
-        User,
-        Depends(get_current_user),
-    ],
+        current_user: Annotated[
+            User,
+            Depends(get_current_user),
+        ],
 ) -> CurrentUserResponse:
     return CurrentUserResponse.model_validate(
         current_user

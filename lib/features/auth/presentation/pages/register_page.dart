@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/router/app_routes.dart';
@@ -6,18 +7,20 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/primary_button.dart';
+
+import '../providers/auth_providers.dart';
+import '../widgets/auth_divider.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/auth_text_field.dart';
-import '../widgets/auth_divider.dart';
 
-class RegisterPage extends StatefulWidget {
+class RegisterPage extends ConsumerStatefulWidget {
   const RegisterPage({super.key});
 
   @override
-  State<RegisterPage> createState() => _RegisterPageState();
+  ConsumerState<RegisterPage> createState() => _RegisterPageState();
 }
 
-class _RegisterPageState extends State<RegisterPage> {
+class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
@@ -38,10 +41,6 @@ class _RegisterPageState extends State<RegisterPage> {
     super.dispose();
   }
 
-  // ==========================================
-  // VALIDATION
-  // ==========================================
-
   String? _validateName(String? value) {
     final name = value?.trim() ?? '';
 
@@ -50,7 +49,7 @@ class _RegisterPageState extends State<RegisterPage> {
     }
 
     if (name.length < 2) {
-      return 'Nama terlalu pendek.';
+      return 'Nama minimal 2 karakter.';
     }
 
     return null;
@@ -63,9 +62,9 @@ class _RegisterPageState extends State<RegisterPage> {
       return 'Email wajib diisi.';
     }
 
-    final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-    if (!emailPattern.hasMatch(email)) {
+    if (!pattern.hasMatch(email)) {
       return 'Masukkan alamat email yang valid.';
     }
 
@@ -96,11 +95,7 @@ class _RegisterPageState extends State<RegisterPage> {
     return null;
   }
 
-  // ==========================================
-  // REGISTER ACTION
-  // ==========================================
-
-  void _handleRegister() {
+  Future<void> _handleRegister() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
@@ -112,8 +107,50 @@ class _RegisterPageState extends State<RegisterPage> {
       return;
     }
 
-    // Backend registration belum diintegrasikan.
-    _showMessage('Form valid. Pendaftaran belum terhubung ke server.');
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .register(
+          displayName: _nameController.text.trim(),
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+    if (!mounted) return;
+
+    if (success) {
+      context.go(AppRoutes.home);
+      return;
+    }
+
+    final message = ref.read(authControllerProvider).errorMessage;
+
+    if (message != null) {
+      _showMessage(message);
+    }
+  }
+
+  Future<void> _handleGoogleRegister() async {
+    if (!_acceptTerms) {
+      _showMessage('Silakan setujui syarat dan ketentuan.');
+      return;
+    }
+
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .signInWithGoogle();
+
+    if (!mounted) return;
+
+    if (success) {
+      context.go(AppRoutes.home);
+      return;
+    }
+
+    final message = ref.read(authControllerProvider).errorMessage;
+
+    if (message != null) {
+      _showMessage(message);
+    }
   }
 
   void _showMessage(String message) {
@@ -128,16 +165,10 @@ class _RegisterPageState extends State<RegisterPage> {
     context.go(AppRoutes.login);
   }
 
-  void _handleGoogleRegister() {
-    _showMessage('Google Sign-In belum diintegrasikan.');
-  }
-
-  // ==========================================
-  // MAIN UI
-  // ==========================================
-
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -168,7 +199,11 @@ class _RegisterPageState extends State<RegisterPage> {
 
               const SizedBox(height: 18),
 
-              PrimaryButton(label: 'Buat akun', onPressed: _handleRegister),
+              PrimaryButton(
+                label: 'Buat akun',
+                isLoading: authState.isLoading,
+                onPressed: _handleRegister,
+              ),
 
               const SizedBox(height: 20),
 
@@ -176,7 +211,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
               const SizedBox(height: 20),
 
-              _buildGoogleButton(),
+              _buildGoogleButton(isLoading: authState.isLoading),
 
               const SizedBox(height: 18),
 
@@ -191,10 +226,6 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
     );
   }
-
-  // ==========================================
-  // INTRODUCTION
-  // ==========================================
 
   Widget _buildIntroduction() {
     return Column(
@@ -213,10 +244,6 @@ class _RegisterPageState extends State<RegisterPage> {
       ],
     );
   }
-
-  // ==========================================
-  // REGISTER FORM
-  // ==========================================
 
   Widget _buildRegisterForm() {
     return Form(
@@ -263,7 +290,6 @@ class _RegisterPageState extends State<RegisterPage> {
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
                 color: AppColors.textMuted,
-                size: 20,
               ),
             ),
           ),
@@ -289,7 +315,6 @@ class _RegisterPageState extends State<RegisterPage> {
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
                 color: AppColors.textMuted,
-                size: 20,
               ),
             ),
           ),
@@ -297,10 +322,6 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
     );
   }
-
-  // ==========================================
-  // TERMS AND CONDITIONS
-  // ==========================================
 
   Widget _buildTermsAndConditions() {
     return Row(
@@ -320,9 +341,7 @@ class _RegisterPageState extends State<RegisterPage> {
             side: const BorderSide(color: AppColors.textMuted),
           ),
         ),
-
         const SizedBox(width: AppSpacing.sm),
-
         Expanded(
           child: Padding(
             padding: const EdgeInsets.only(top: 3),
@@ -337,16 +356,12 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // ==========================================
-  // GOOGLE REGISTER
-  // ==========================================
-
-  Widget _buildGoogleButton() {
+  Widget _buildGoogleButton({required bool isLoading}) {
     return SizedBox(
       width: double.infinity,
       height: 52,
       child: OutlinedButton(
-        onPressed: _handleGoogleRegister,
+        onPressed: isLoading ? null : _handleGoogleRegister,
         style: OutlinedButton.styleFrom(
           backgroundColor: AppColors.surface,
           foregroundColor: AppColors.textPrimary,
@@ -362,10 +377,6 @@ class _RegisterPageState extends State<RegisterPage> {
       ),
     );
   }
-
-  // ==========================================
-  // LOGIN NAVIGATION
-  // ==========================================
 
   Widget _buildLoginLink() {
     return Row(
@@ -386,10 +397,6 @@ class _RegisterPageState extends State<RegisterPage> {
       ],
     );
   }
-
-  // ==========================================
-  // SECURITY NOTICE
-  // ==========================================
 
   Widget _buildSecurityNotice() {
     return Container(

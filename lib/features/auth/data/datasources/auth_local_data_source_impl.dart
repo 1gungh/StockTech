@@ -8,24 +8,16 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
 
   final FlutterSecureStorage storage;
 
-  const AuthLocalDataSourceImpl({
-    required this.storage,
-  });
+  const AuthLocalDataSourceImpl({required this.storage});
 
   @override
   Future<void> saveTokens({
     required String accessToken,
     required String refreshToken,
   }) async {
-    await storage.write(
-      key: _accessTokenKey,
-      value: accessToken,
-    );
+    await storage.write(key: _accessTokenKey, value: accessToken);
 
-    await storage.write(
-      key: _refreshTokenKey,
-      value: refreshToken,
-    );
+    await storage.write(key: _refreshTokenKey, value: refreshToken);
   }
 
   @override

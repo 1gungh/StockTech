@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/router/app_routes.dart';
@@ -6,18 +7,20 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/primary_button.dart';
+
+import '../providers/auth_providers.dart';
 import '../widgets/auth_divider.dart';
 import '../widgets/auth_header.dart';
 import '../widgets/auth_text_field.dart';
 
-class LoginPage extends StatefulWidget {
+class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
@@ -25,7 +28,6 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _obscurePassword = true;
   bool _rememberMe = true;
-  final bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -41,9 +43,9 @@ class _LoginPageState extends State<LoginPage> {
       return 'Email wajib diisi.';
     }
 
-    final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    final pattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-    if (!emailPattern.hasMatch(email)) {
+    if (!pattern.hasMatch(email)) {
       return 'Masukkan alamat email yang valid.';
     }
 
@@ -69,28 +71,64 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    // Authentication backend belum diintegrasikan.
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Layanan login belum terhubung ke server.')),
-    );
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .signIn(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+    if (!mounted) return;
+
+    if (success) {
+      context.go(AppRoutes.home);
+      return;
+    }
+
+    final message = ref.read(authControllerProvider).errorMessage;
+
+    if (message != null) {
+      _showMessage(message);
+    }
+  }
+
+  Future<void> _handleGoogleLogin() async {
+    FocusScope.of(context).unfocus();
+
+    final success = await ref
+        .read(authControllerProvider.notifier)
+        .signInWithGoogle();
+
+    if (!mounted) return;
+
+    if (success) {
+      context.go(AppRoutes.home);
+      return;
+    }
+
+    final message = ref.read(authControllerProvider).errorMessage;
+
+    if (message != null) {
+      _showMessage(message);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
   }
 
   void _showForgotPassword() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Fitur pemulihan kata sandi belum tersedia.'),
-      ),
-    );
-  }
-
-  void _handleGoogleLogin() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Google Sign-In belum diintegrasikan.')),
-    );
+    _showMessage('Fitur pemulihan kata sandi belum tersedia.');
   }
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -127,7 +165,11 @@ class _LoginPageState extends State<LoginPage> {
 
                     const SizedBox(height: 16),
 
-                    _buildLoginButton(),
+                    PrimaryButton(
+                      label: 'Masuk',
+                      isLoading: authState.isLoading,
+                      onPressed: _handleLogin,
+                    ),
 
                     const SizedBox(height: 20),
 
@@ -135,7 +177,7 @@ class _LoginPageState extends State<LoginPage> {
 
                     const SizedBox(height: 20),
 
-                    _buildGoogleButton(),
+                    _buildGoogleButton(isLoading: authState.isLoading),
 
                     const SizedBox(height: 16),
 
@@ -189,7 +231,7 @@ class _LoginPageState extends State<LoginPage> {
 
           AuthTextField(
             label: 'Kata sandi',
-            hint: '••••••••',
+            hint: 'Masukkan kata sandi',
             controller: _passwordController,
             prefixIcon: Icons.lock_outline,
             obscureText: _obscurePassword,
@@ -250,20 +292,12 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  Widget _buildLoginButton() {
-    return PrimaryButton(
-      label: 'Masuk',
-      isLoading: _isSubmitting,
-      onPressed: _handleLogin,
-    );
-  }
-
-  Widget _buildGoogleButton() {
+  Widget _buildGoogleButton({required bool isLoading}) {
     return SizedBox(
       width: double.infinity,
       height: 53,
       child: OutlinedButton(
-        onPressed: _handleGoogleLogin,
+        onPressed: isLoading ? null : _handleGoogleLogin,
         style: OutlinedButton.styleFrom(
           backgroundColor: AppColors.surface,
           foregroundColor: AppColors.textPrimary,

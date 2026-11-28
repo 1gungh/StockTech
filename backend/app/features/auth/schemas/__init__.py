@@ -1,4 +1,5 @@
 from app.features.auth.schemas.auth_request import (
+    GoogleAuthRequest,
     LoginRequest,
     RefreshTokenRequest,
     RegisterRequest,
@@ -17,6 +18,7 @@ __all__ = [
     "RegisterRequest",
     "LoginRequest",
     "RefreshTokenRequest",
+    "GoogleAuthRequest",
     "AuthResponse",
     "CurrentUserResponse",
     "MessageResponse",

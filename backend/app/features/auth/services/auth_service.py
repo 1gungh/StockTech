@@ -1,13 +1,19 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
+from google.oauth2 import id_token as google_id_token
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import (
     AccountAlreadyExistsError,
+    AccountLinkRequiredError,
     AuthenticationError,
+    InvalidGoogleTokenError,
     InvalidRefreshTokenError,
 )
 from app.core.security import (
@@ -50,12 +56,39 @@ class AuthService:
             expires_in=settings.access_token_expire_minutes * 60,
         )
 
+    def _verify_google_token(self, token: str) -> dict:
+        try:
+            payload = google_id_token.verify_oauth2_token(
+                token,
+                Request(),
+                settings.google_web_client_id,
+            )
+
+        except (ValueError, GoogleAuthError) as exc:
+            raise InvalidGoogleTokenError() from exc
+
+        issuer = payload.get("iss")
+
+        if issuer not in (
+                "accounts.google.com",
+                "https://accounts.google.com",
+        ):
+            raise InvalidGoogleTokenError()
+
+        if payload.get("email_verified") is not True:
+            raise InvalidGoogleTokenError()
+
+        if not payload.get("sub") or not payload.get("email"):
+            raise InvalidGoogleTokenError()
+
+        return payload
+
     def register(
-        self,
-        *,
-        display_name: str,
-        email: str,
-        password: str,
+            self,
+            *,
+            display_name: str,
+            email: str,
+            password: str,
     ) -> AuthResponse:
         normalized_email = email.strip().lower()
 
@@ -87,10 +120,10 @@ class AuthService:
             raise AccountAlreadyExistsError() from exc
 
     def sign_in(
-        self,
-        *,
-        email: str,
-        password: str,
+            self,
+            *,
+            email: str,
+            password: str,
     ) -> AuthResponse:
         with self.db.begin():
             user = self.repository.get_user_by_email(
@@ -98,12 +131,13 @@ class AuthService:
             )
 
             if (
-                user is None
-                or not user.is_active
-                or not verify_password(
-                    password,
-                    user.password_hash,
-                )
+                    user is None
+                    or not user.is_active
+                    or user.password_hash is None
+                    or not verify_password(
+                password,
+                user.password_hash,
+            )
             ):
                 raise AuthenticationError(
                     "Email atau kata sandi tidak sesuai."
@@ -118,9 +152,61 @@ class AuthService:
 
         return response
 
+    def sign_in_with_google(
+            self,
+            token: str,
+    ) -> AuthResponse:
+        payload = self._verify_google_token(token)
+
+        google_sub = payload["sub"]
+        email = payload["email"].strip().lower()
+
+        display_name = (
+                payload.get("name")
+                or email.split("@")[0]
+        )
+
+        try:
+            with self.db.begin():
+                user = self.repository.get_user_by_google_sub(
+                    google_sub
+                )
+
+                if user is None:
+                    existing_user = self.repository.get_user_by_email(
+                        email
+                    )
+
+                    if existing_user is not None:
+                        raise AccountLinkRequiredError()
+
+                    user = self.repository.create_user(
+                        display_name=display_name,
+                        email=email,
+                        password_hash=None,
+                        google_sub=google_sub,
+                    )
+
+                if not user.is_active:
+                    raise AuthenticationError(
+                        "Account is inactive."
+                    )
+
+                tokens = self._create_tokens(user.id)
+
+                response = AuthResponse(
+                    user=UserResponse.model_validate(user),
+                    tokens=tokens,
+                )
+
+            return response
+
+        except IntegrityError as exc:
+            raise AccountAlreadyExistsError() from exc
+
     def refresh_tokens(
-        self,
-        refresh_token: str,
+            self,
+            refresh_token: str,
     ) -> RefreshResponse:
         token_hash = hash_refresh_token(refresh_token)
         now = datetime.now(timezone.utc)
@@ -131,9 +217,9 @@ class AuthService:
             )
 
             if (
-                session is None
-                or session.revoked_at is not None
-                or session.expires_at <= now
+                    session is None
+                    or session.revoked_at is not None
+                    or session.expires_at <= now
             ):
                 raise InvalidRefreshTokenError()
 
@@ -142,13 +228,11 @@ class AuthService:
             if user is None or not user.is_active:
                 raise InvalidRefreshTokenError()
 
-            # Revoke the previous refresh token.
             self.repository.revoke_refresh_session(
                 session,
                 now,
             )
 
-            # Issue a new token pair.
             tokens = self._create_tokens(user.id)
 
             response = RefreshResponse(
@@ -168,8 +252,8 @@ class AuthService:
             )
 
             if (
-                session is not None
-                and session.revoked_at is None
+                    session is not None
+                    and session.revoked_at is None
             ):
                 self.repository.revoke_refresh_session(
                     session,

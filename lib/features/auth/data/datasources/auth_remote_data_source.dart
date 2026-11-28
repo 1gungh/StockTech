@@ -14,15 +14,11 @@ abstract interface class AuthRemoteDataSource {
     required String password,
   });
 
-  Future<AuthUserModel> getCurrentUser({
-    required String accessToken,
-  });
+  Future<AuthSessionModel> signInWithGoogle({required String idToken});
 
-  Future<AuthTokensModel> refreshToken({
-    required String refreshToken,
-  });
+  Future<AuthUserModel> getCurrentUser({required String accessToken});
 
-  Future<void> signOut({
-    required String refreshToken,
-  });
+  Future<AuthTokensModel> refreshToken({required String refreshToken});
+
+  Future<void> signOut({required String refreshToken});
 }

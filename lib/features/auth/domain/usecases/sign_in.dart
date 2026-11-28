@@ -6,13 +6,7 @@ class SignIn {
 
   const SignIn(this.repository);
 
-  Future<AuthSession> call({
-    required String email,
-    required String password,
-  }) {
-    return repository.signIn(
-      email: email,
-      password: password,
-    );
+  Future<AuthSession> call({required String email, required String password}) {
+    return repository.signIn(email: email, password: password);
   }
 }

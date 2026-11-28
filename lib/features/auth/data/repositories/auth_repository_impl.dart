@@ -7,14 +7,17 @@ import '../../domain/repositories/auth_repository.dart';
 
 import '../datasources/auth_local_data_source.dart';
 import '../datasources/auth_remote_data_source.dart';
+import '../datasources/google_auth_data_source.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   final AuthRemoteDataSource remoteDataSource;
   final AuthLocalDataSource localDataSource;
+  final GoogleAuthDataSource googleAuthDataSource;
 
   const AuthRepositoryImpl({
     required this.remoteDataSource,
     required this.localDataSource,
+    required this.googleAuthDataSource,
   });
 
   @override
@@ -22,14 +25,16 @@ class AuthRepositoryImpl implements AuthRepository {
     required String email,
     required String password,
   }) async {
-    final session = await remoteDataSource.signIn(
+    final model = await remoteDataSource.signIn(
       email: email,
       password: password,
     );
 
-    await _saveSession(session.toEntity());
+    final session = model.toEntity();
 
-    return session.toEntity();
+    await _saveSession(session);
+
+    return session;
   }
 
   @override
@@ -38,15 +43,45 @@ class AuthRepositoryImpl implements AuthRepository {
     required String email,
     required String password,
   }) async {
-    final session = await remoteDataSource.register(
+    final model = await remoteDataSource.register(
       displayName: displayName,
       email: email,
       password: password,
     );
 
-    await _saveSession(session.toEntity());
+    final session = model.toEntity();
 
-    return session.toEntity();
+    await _saveSession(session);
+
+    return session;
+  }
+
+  @override
+  Future<AuthSession?> signInWithGoogle() async {
+    final idToken = await googleAuthDataSource.signIn();
+
+    // User cancelled Google account selection.
+    if (idToken == null) {
+      return null;
+    }
+
+    try {
+      final model = await remoteDataSource.signInWithGoogle(idToken: idToken);
+
+      final session = model.toEntity();
+
+      await _saveSession(session);
+
+      return session;
+    } catch (_) {
+      try {
+        await googleAuthDataSource.signOut();
+      } catch (signOutError) {
+        debugPrint('Google sign-out failed: $signOutError');
+      }
+
+      rethrow;
+    }
   }
 
   @override
@@ -111,19 +146,20 @@ class AuthRepositoryImpl implements AuthRepository {
 
     try {
       if (refreshToken != null && refreshToken.isNotEmpty) {
-        await remoteDataSource.signOut(
-          refreshToken: refreshToken,
-        );
+        await remoteDataSource.signOut(refreshToken: refreshToken);
       }
     } on DioException catch (error) {
-      // Local logout must remain possible if the server is unreachable.
-      // The server-side session may remain valid until expiry or revocation.
-      assert(() {
-        debugPrint('Remote logout failed: ${error.message}');
-        return true;
-      }());
+      debugPrint('Remote logout failed: ${error.message}');
     } finally {
-      await localDataSource.clearTokens();
+      try {
+        await localDataSource.clearTokens();
+      } finally {
+        try {
+          await googleAuthDataSource.signOut();
+        } catch (error) {
+          debugPrint('Google sign-out failed: $error');
+        }
+      }
     }
   }
 

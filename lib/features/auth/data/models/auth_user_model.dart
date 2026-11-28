@@ -28,10 +28,6 @@ class AuthUserModel {
   }
 
   AuthUser toEntity() {
-    return AuthUser(
-      id: id,
-      email: email,
-      displayName: displayName,
-    );
+    return AuthUser(id: id, email: email, displayName: displayName);
   }
 }

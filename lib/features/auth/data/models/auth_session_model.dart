@@ -6,14 +6,9 @@ class AuthSessionModel {
   final AuthUserModel user;
   final AuthTokensModel tokens;
 
-  const AuthSessionModel({
-    required this.user,
-    required this.tokens,
-  });
+  const AuthSessionModel({required this.user, required this.tokens});
 
-  factory AuthSessionModel.fromJson(
-      Map<String, dynamic> json,
-      ) {
+  factory AuthSessionModel.fromJson(Map<String, dynamic> json) {
     return AuthSessionModel(
       user: AuthUserModel.fromJson(
         Map<String, dynamic>.from(json['user'] as Map),

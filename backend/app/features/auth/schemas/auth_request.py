@@ -1,4 +1,10 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+)
 
 
 class RegisterRequest(BaseModel):
@@ -23,7 +29,9 @@ class RegisterRequest(BaseModel):
     @classmethod
     def validate_password(cls, value: str) -> str:
         if value.isspace():
-            raise ValueError("Password tidak boleh hanya berisi spasi.")
+            raise ValueError(
+                "Password tidak boleh hanya berisi spasi."
+            )
 
         return value
 
@@ -50,4 +58,15 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(
         min_length=1,
         max_length=4096,
+    )
+
+
+class GoogleAuthRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+
+    id_token: str = Field(
+        min_length=1,
+        max_length=8192,
     )

@@ -8,9 +8,7 @@ import 'auth_remote_data_source.dart';
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   final Dio dio;
 
-  const AuthRemoteDataSourceImpl({
-    required this.dio,
-  });
+  const AuthRemoteDataSourceImpl({required this.dio});
 
   @override
   Future<AuthSessionModel> signIn({
@@ -19,10 +17,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }) async {
     final response = await dio.post(
       '/auth/login',
-      data: {
-        'email': email,
-        'password': password,
-      },
+      data: {'email': email, 'password': password},
     );
 
     return AuthSessionModel.fromJson(
@@ -38,11 +33,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }) async {
     final response = await dio.post(
       '/auth/register',
-      data: {
-        'display_name': displayName,
-        'email': email,
-        'password': password,
-      },
+      data: {'display_name': displayName, 'email': email, 'password': password},
     );
 
     return AuthSessionModel.fromJson(
@@ -51,16 +42,22 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }
 
   @override
-  Future<AuthUserModel> getCurrentUser({
-    required String accessToken,
-  }) async {
+  Future<AuthSessionModel> signInWithGoogle({required String idToken}) async {
+    final response = await dio.post(
+      '/auth/google',
+      data: {'id_token': idToken},
+    );
+
+    return AuthSessionModel.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+  }
+
+  @override
+  Future<AuthUserModel> getCurrentUser({required String accessToken}) async {
     final response = await dio.get(
       '/auth/me',
-      options: Options(
-        headers: {
-          'Authorization': 'Bearer $accessToken',
-        },
-      ),
+      options: Options(headers: {'Authorization': 'Bearer $accessToken'}),
     );
 
     return AuthUserModel.fromJson(
@@ -69,14 +66,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }
 
   @override
-  Future<AuthTokensModel> refreshToken({
-    required String refreshToken,
-  }) async {
+  Future<AuthTokensModel> refreshToken({required String refreshToken}) async {
     final response = await dio.post(
       '/auth/refresh',
-      data: {
-        'refresh_token': refreshToken,
-      },
+      data: {'refresh_token': refreshToken},
     );
 
     return AuthTokensModel.fromJson(
@@ -85,14 +78,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }
 
   @override
-  Future<void> signOut({
-    required String refreshToken,
-  }) async {
-    await dio.post(
-      '/auth/logout',
-      data: {
-        'refresh_token': refreshToken,
-      },
-    );
+  Future<void> signOut({required String refreshToken}) async {
+    await dio.post('/auth/logout', data: {'refresh_token': refreshToken});
   }
 }
