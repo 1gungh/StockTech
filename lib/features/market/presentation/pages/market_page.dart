@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,11 +14,24 @@ import '../providers/market_providers.dart';
 import '../widgets/stock_card.dart';
 import '../widgets/stock_search_field.dart';
 
-class MarketPage extends ConsumerWidget {
+class MarketPage extends ConsumerStatefulWidget {
   const MarketPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MarketPage> createState() => _MarketPageState();
+}
+
+class _MarketPageState extends ConsumerState<MarketPage> {
+  Timer? _searchDebounce;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final stocks = ref.watch(filteredStocksProvider);
     final query = ref.watch(stockSearchQueryProvider);
 
@@ -39,7 +54,16 @@ class MarketPage extends ConsumerWidget {
 
               StockSearchField(
                 onChanged: (value) {
-                  ref.read(stockSearchQueryProvider.notifier).state = value;
+                  _searchDebounce?.cancel();
+                  _searchDebounce = Timer(
+                    const Duration(milliseconds: 350),
+                    () {
+                      if (mounted) {
+                        ref.read(stockSearchQueryProvider.notifier).state =
+                            value;
+                      }
+                    },
+                  );
                 },
               ),
 
@@ -114,7 +138,7 @@ class MarketPage extends ConsumerWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                'Jelajahi saham Bursa Efek Indonesia.',
+                'Cari emiten BEI dan lihat data pasar yang tersedia.',
                 style: AppTypography.bodySmall,
               ),
             ],
@@ -145,10 +169,12 @@ class MarketPage extends ConsumerWidget {
     return Row(
       children: [
         Expanded(
-          child: Text('Daftar Instrumen', style: AppTypography.heading3),
+          child: Text('Daftar Saham Terpantau', style: AppTypography.heading3),
         ),
         Text(
-          count == null ? 'Memuat...' : '$count saham',
+          count == null
+              ? 'Memuat...'
+              : '$count ${count == 1 ? 'hasil' : 'saham'}',
           style: AppTypography.caption.copyWith(
             color: AppColors.primaryLight,
             fontWeight: FontWeight.w600,

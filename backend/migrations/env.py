@@ -8,6 +8,11 @@ from app.database.base import Base
 
 # Register database models.
 from app.features.auth.models import RefreshSession, User  # noqa: F401
+from app.features.profile.models import UserProfile  # noqa: F401
+from app.features.watchlist.models import WatchlistItem  # noqa: F401
+from app.features.strategy.models import BacktestRun, Strategy  # noqa: F401
+from app.features.portfolio.models import PortfolioHolding, PortfolioTransaction  # noqa: F401
+from app.features.ai.models import AiConversation, AiMessage  # noqa: F401
 
 
 config = context.config

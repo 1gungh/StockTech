@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 from pathlib import Path
 
@@ -6,19 +5,10 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-# ============================================================
-# PROJECT PATH
-# ============================================================
-
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
-# ============================================================
-# APPLICATION SETTINGS
-# ============================================================
-
 class Settings(BaseSettings):
-
     model_config = SettingsConfigDict(
         env_file=BACKEND_ROOT / ".env",
         env_file_encoding="utf-8",
@@ -26,56 +16,35 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # --------------------------------------------------------
-    # APPLICATION
-    # --------------------------------------------------------
-
+    # Application
     app_name: str = "StockTech API"
-
     app_env: str = "development"
-
     debug: bool = False
-
     api_v1_prefix: str = "/api/v1"
 
-    # --------------------------------------------------------
-    # DATABASE
-    # --------------------------------------------------------
-
+    # Database
     database_url: str
 
-    # --------------------------------------------------------
-    # AUTHENTICATION / JWT
-    # --------------------------------------------------------
-
+    # Authentication / JWT
     jwt_secret_key: SecretStr
-
     jwt_algorithm: str = "HS256"
-
     access_token_expire_minutes: int = 15
-
     refresh_token_expire_days: int = 7
 
-    # --------------------------------------------------------
-    # GOOGLE OAUTH
-    # --------------------------------------------------------
-
+    # Google OAuth
     google_web_client_id: str = ""
 
-    # --------------------------------------------------------
-    # MARKET DATA PROVIDER
-    # --------------------------------------------------------
+    # Market Data (YFinance)
+    market_cache_ttl_seconds: int = 900
+    market_history_cache_ttl_seconds: int = 3600
+    market_request_timeout_seconds: float = 15.0
+    market_max_concurrency: int = 4
 
-    api_co_id_key: SecretStr | None = None
+    # AI (Groq)
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "llama-3.3-70b-versatile"
 
-    api_co_id_base_url: str = "https://use.api.co.id"
-
-    market_cache_ttl_seconds: int = 43200
-
-    # --------------------------------------------------------
     # CORS
-    # --------------------------------------------------------
-
     cors_origins: str = "http://localhost:3000"
 
     @property
@@ -86,10 +55,6 @@ class Settings(BaseSettings):
             if origin.strip()
         ]
 
-
-# ============================================================
-# SETTINGS SINGLETON
-# ============================================================
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

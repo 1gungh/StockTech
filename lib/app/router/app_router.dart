@@ -27,7 +27,9 @@ import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/market/presentation/pages/market_page.dart';
 
 // Stock Detail
+import '../../features/ai_analysis/presentation/pages/ai_chat_page.dart';
 import '../../features/stock_detail/presentation/pages/stock_detail_page.dart';
+import '../../features/watchlist/presentation/pages/watchlist_page.dart';
 
 // Navigation
 import '../navigation/main_navigation_shell.dart';
@@ -118,12 +120,7 @@ final GoRouter appRouter = GoRouter(
           routes: [
             GoRoute(
               path: AppRoutes.aiAnalysis,
-              builder: (context, state) {
-                return const FeaturePlaceholderPage(
-                  title: 'AI Analysis',
-                  description: 'Analisis saham menggunakan StockTech AI.',
-                );
-              },
+              builder: (context, state) => const AiChatPage(),
             ),
           ],
         ),
@@ -148,12 +145,7 @@ final GoRouter appRouter = GoRouter(
           routes: [
             GoRoute(
               path: AppRoutes.watchlist,
-              builder: (context, state) {
-                return const FeaturePlaceholderPage(
-                  title: 'Watchlist',
-                  description: 'Pantau saham pilihanmu.',
-                );
-              },
+              builder: (context, state) => const WatchlistPage(),
             ),
           ],
         ),

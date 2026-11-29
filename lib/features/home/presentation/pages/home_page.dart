@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/router/app_routes.dart';
@@ -7,12 +8,13 @@ import '../../../../core/theme/app_spacing.dart';
 
 import '../widgets/ai_sentiment_card.dart';
 import '../widgets/dashboard_header.dart';
-import '../widgets/market_news_section.dart';
+import '../widgets/ai_insights_section.dart';
 import '../widgets/market_summary_card.dart';
 import '../widgets/stock_search_bar.dart';
 import '../widgets/top_movers_section.dart';
+import '../../../market/presentation/providers/market_providers.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
   void _showComingSoon(BuildContext context) {
@@ -27,60 +29,61 @@ class HomePage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.pageHorizontal,
-            AppSpacing.lg,
-            AppSpacing.pageHorizontal,
-            AppSpacing.xxxl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DashboardHeader(
-                onProfileTap: () {
-                  context.push(AppRoutes.profile);
-                },
-                onNotificationTap: () {
-                  _showComingSoon(context);
-                },
-              ),
-
-              const SizedBox(height: AppSpacing.xl),
-
-              StockSearchBar(
-                onTap: () {
-                  context.go(AppRoutes.market);
-                },
-              ),
-
-              const SizedBox(height: AppSpacing.sectionGap),
-
-              const MarketSummaryCard(),
-
-              const SizedBox(height: AppSpacing.sectionGap),
-
-              const TopMoversSection(),
-
-              const SizedBox(height: AppSpacing.sectionGap),
-
-              AiSentimentCard(
-                onTap: () {
-                  context.go(AppRoutes.aiAnalysis);
-                },
-              ),
-
-              const SizedBox(height: AppSpacing.sectionGap),
-
-              const MarketNewsSection(),
-
-              const SizedBox(height: AppSpacing.xxl),
-            ],
+        child: RefreshIndicator(
+          color: AppColors.primaryLight,
+          onRefresh: () async {
+            await Future.wait([
+              ref.refresh(marketSummaryProvider.future),
+              ref.refresh(marketSentimentProvider.future),
+              ref.refresh(marketMoversProvider('gainers').future),
+            ]);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.pageHorizontal,
+              AppSpacing.md,
+              AppSpacing.pageHorizontal,
+              AppSpacing.xxxl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DashboardHeader(
+                  onProfileTap: () {
+                    context.push(AppRoutes.profile);
+                  },
+                  onNotificationTap: () {
+                    _showComingSoon(context);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                StockSearchBar(
+                  onTap: () {
+                    context.go(AppRoutes.market);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                const MarketSummaryCard(),
+                const SizedBox(height: AppSpacing.xl),
+                const TopMoversSection(),
+                const SizedBox(height: AppSpacing.xl),
+                AiSentimentCard(
+                  onTap: () {
+                    context.go(AppRoutes.aiAnalysis);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                const AiInsightsSection(),
+                const SizedBox(height: AppSpacing.xxl),
+              ],
+            ),
           ),
         ),
       ),

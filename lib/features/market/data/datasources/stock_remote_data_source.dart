@@ -6,6 +6,7 @@ import '../models/stock_model.dart';
 
 abstract interface class StockRemoteDataSource {
   Future<List<StockModel>> getInstruments();
+  Future<List<StockModel>> searchStocks(String query);
 }
 
 class StockRemoteDataSourceImpl implements StockRemoteDataSource {
@@ -20,10 +21,18 @@ class StockRemoteDataSourceImpl implements StockRemoteDataSource {
     return _extractInstruments(response.data);
   }
 
+  @override
+  Future<List<StockModel>> searchStocks(String query) async {
+    final response = await dio.get(
+      '/stocks/search',
+      queryParameters: {'q': query},
+    );
+    return _extractInstruments(response.data);
+  }
+
   List<StockModel> _extractInstruments(dynamic response) {
     dynamic payload = response;
 
-    // Handle JSON string responses.
     if (payload is String) {
       try {
         payload = jsonDecode(payload);
@@ -32,7 +41,6 @@ class StockRemoteDataSourceImpl implements StockRemoteDataSource {
       }
     }
 
-    // First response envelope.
     if (payload is Map) {
       if (payload['is_success'] == false) {
         throw FormatException(
@@ -48,8 +56,6 @@ class StockRemoteDataSourceImpl implements StockRemoteDataSource {
           payload['instruments'];
     }
 
-    // Second response envelope.
-    // Api.co.id returns instruments inside data.data.
     if (payload is Map) {
       if (payload['is_success'] == false) {
         throw FormatException(

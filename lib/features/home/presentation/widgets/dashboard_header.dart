@@ -24,58 +24,51 @@ class DashboardHeader extends StatelessWidget {
           child: Container(
             width: 42,
             height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.surfaceElevated,
+            decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.borderHighlight),
+              gradient: LinearGradient(
+                colors: [Color(0xFF31D6CF), Color(0xFF7169FF)],
+              ),
             ),
             alignment: Alignment.center,
-            child: const Text(
+            child: Text(
               'IN',
-              style: TextStyle(
-                color: AppColors.primaryLight,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+              style: AppTypography.heading3.copyWith(
+                color: AppColors.background,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ),
         ),
-
-        const SizedBox(width: AppSpacing.md),
-
-        Image.asset(
-          'assets/images/stocktech_logo.png',
-          width: 34,
-          height: 34,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.show_chart_rounded,
-            color: AppColors.primaryLight,
-            size: 32,
-          ),
-        ),
-
-        const SizedBox(width: AppSpacing.sm),
-
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'StockTech',
-                style: AppTypography.heading3.copyWith(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  'assets/images/stocktech_logo.png',
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.show_chart_rounded,
+                    color: AppColors.primaryLight,
+                    size: 34,
+                  ),
                 ),
-              ),
-              Text(
-                'Smart investment companion',
-                style: AppTypography.caption.copyWith(fontSize: 10),
-              ),
-            ],
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  'StockTech',
+                  style: AppTypography.heading3.copyWith(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-
         IconButton(
           onPressed: onNotificationTap,
           style: IconButton.styleFrom(

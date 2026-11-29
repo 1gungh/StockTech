@@ -1,35 +1,19 @@
-
 from functools import lru_cache
 
-from fastapi import HTTPException, status
-
 from app.core.config import get_settings
-
-from app.features.market.data.datasources.idx_market_data_source import (
-    IdxMarketDataSource,
-)
-
-from app.features.market.services.market_service import MarketService
+from app.features.market.providers.yfinance_provider import YFinanceProvider
+from app.features.market.services.market_data_service import MarketDataService
 
 
 @lru_cache(maxsize=1)
-def get_market_service() -> MarketService:
+def get_market_data_service() -> MarketDataService:
     settings = get_settings()
-
-    api_key = settings.api_co_id_key
-
-    if api_key is None or not api_key.get_secret_value().strip():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Market data provider is not configured.",
-        )
-
-    data_source = IdxMarketDataSource(
-        api_key=api_key.get_secret_value(),
-        base_url=settings.api_co_id_base_url,
+    provider = YFinanceProvider(
+        timeout_seconds=settings.market_request_timeout_seconds,
     )
-
-    return MarketService(
-        data_source=data_source,
-        cache_ttl_seconds=settings.market_cache_ttl_seconds,
+    return MarketDataService(
+        provider=provider,
+        quote_ttl_seconds=settings.market_cache_ttl_seconds,
+        history_ttl_seconds=settings.market_history_cache_ttl_seconds,
+        max_concurrency=settings.market_max_concurrency,
     )

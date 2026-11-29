@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +9,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 
 import '../../../market/domain/entities/stock.dart';
-import '../../../market/presentation/providers/market_providers.dart';
+import '../../../market/data/models/stock_model.dart';
+import '../providers/stock_detail_providers.dart';
 
 class StockDetailPage extends ConsumerWidget {
   final String ticker;
@@ -31,7 +33,7 @@ class StockDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final stocksAsync = ref.watch(stocksProvider);
+    final stockInfo = ref.watch(stockInfoProvider(ticker));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -43,27 +45,14 @@ class StockDetailPage extends ConsumerWidget {
         ),
         title: Text('Detail Saham', style: AppTypography.heading3),
       ),
-      body: stocksAsync.when(
-        data: (stocks) {
-          Stock? stock;
-
-          for (final item in stocks) {
-            if (item.symbol.toUpperCase() == ticker.toUpperCase()) {
-              stock = item;
-              break;
-            }
-          }
-
-          if (stock == null) {
-            return _buildNotFound(context);
-          }
-
-          return _buildContent(context, ref, stock);
-        },
+      body: stockInfo.when(
+        data: (data) => _buildContent(
+          context,
+          ref,
+          StockModel.fromJson(data).toEntity(),
+        ),
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stackTrace) {
-          return _buildError(ref);
-        },
+        error: (_, _) => _buildError(ref),
       ),
     );
   }
@@ -72,9 +61,7 @@ class StockDetailPage extends ConsumerWidget {
     return RefreshIndicator(
       color: AppColors.primaryLight,
       backgroundColor: AppColors.surface,
-      onRefresh: () {
-        return ref.refresh(stocksProvider.future).then<void>((_) {});
-      },
+      onRefresh: () => ref.refresh(stockInfoProvider(ticker).future),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -119,7 +106,11 @@ class StockDetailPage extends ConsumerWidget {
 
           const SizedBox(height: AppSpacing.xxl),
 
-          _buildHistoricalChartPlaceholder(),
+          _buildHistoricalChart(ref, stock),
+
+          const SizedBox(height: AppSpacing.xxl),
+
+          _buildAiAnalysis(ref, stock),
 
           const SizedBox(height: AppSpacing.lg),
 
@@ -404,33 +395,369 @@ class StockDetailPage extends ConsumerWidget {
     );
   }
 
-  Widget _buildHistoricalChartPlaceholder() {
+  Widget _buildHistoricalChart(WidgetRef ref, Stock stock) {
+    final period = ref.watch(stockHistoryPeriodProvider(stock.symbol));
+    final history = ref.watch(
+      stockHistoryProvider((symbol: stock.symbol, period: period)),
+    );
+
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.xl),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.show_chart_rounded,
-            color: AppColors.primaryLight,
-            size: 36,
+          Text('Grafik Harga', style: AppTypography.heading3),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              for (final option in const [
+                ('1B', '1mo'),
+                ('3B', '3mo'),
+                ('6B', '6mo'),
+                ('1T', '1y'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.xs),
+                    child: InkWell(
+                      onTap: () =>
+                          ref
+                                  .read(
+                                    stockHistoryPeriodProvider(stock.symbol)
+                                        .notifier,
+                                  )
+                                  .state =
+                              option.$2,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: period == option.$2
+                              ? AppColors.primary
+                              : AppColors.surfaceElevated,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Text(
+                          option.$1,
+                          style: AppTypography.caption.copyWith(
+                            color: period == option.$2
+                                ? AppColors.white
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Text('Grafik Historis', style: AppTypography.heading3),
-          const SizedBox(height: 7),
-          Text(
-            'Data histori harga akan ditampilkan setelah '
-            'integrasi Historical Daily API selesai.',
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySmall.copyWith(height: 1.6),
+          const SizedBox(height: AppSpacing.md),
+          history.when(
+            loading: () => const SizedBox(
+              height: 190,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (_, _) => _DataUnavailable(
+              message: 'Data historis tidak dapat dimuat.',
+              onRetry: () => ref.invalidate(
+                stockHistoryProvider((symbol: stock.symbol, period: period)),
+              ),
+            ),
+            data: (response) {
+              final rawBars = response['bars'];
+              final bars = rawBars is List
+                  ? rawBars.whereType<Map>().toList(growable: false)
+                  : const <Map>[];
+              final closes = bars
+                  .map((bar) => _asDouble(bar['close']))
+                  .whereType<double>()
+                  .toList(growable: false);
+              final metadata = response['metadata'];
+              final stale = metadata is Map && metadata['freshness'] == 'stale';
+              final source = metadata is Map
+                  ? metadata['source']?.toString()
+                  : null;
+              final retrievedAt = metadata is Map
+                  ? DateTime.tryParse(
+                      metadata['retrieved_at']?.toString() ?? '',
+                    )
+                  : null;
+              if (closes.length < 2) {
+                return const _DataUnavailable(
+                  message: 'Belum cukup data untuk menggambar grafik.',
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(height: 190, child: _buildPriceChart(closes)),
+                  if (source != null || retrievedAt != null)
+                    Text(
+                      [
+                        if (source != null) 'Sumber: $source',
+                        if (retrievedAt != null)
+                          'Diambil ${DateFormat('d MMM yyyy, HH:mm', 'id_ID').format(retrievedAt.toLocal())}',
+                        if (stale) 'Cache lama',
+                      ].join(' • '),
+                      style: AppTypography.caption.copyWith(
+                        color: stale
+                            ? AppColors.warning
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildPriceChart(List<double> closes) {
+    final minPrice = closes.reduce((a, b) => a < b ? a : b);
+    final maxPrice = closes.reduce((a, b) => a > b ? a : b);
+    final spread = maxPrice - minPrice;
+    final padding = spread == 0 ? maxPrice.abs() * .01 : spread * .12;
+
+    return LineChart(
+      LineChartData(
+        minX: 0,
+        maxX: closes.length - 1.0,
+        minY: minPrice - padding,
+        maxY: maxPrice + padding,
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: spread > 0 ? spread / 3 : null,
+          getDrawingHorizontalLine: (_) =>
+              const FlLine(color: AppColors.border, strokeWidth: 0.7),
+        ),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        lineTouchData: const LineTouchData(enabled: true),
+        lineBarsData: [
+          LineChartBarData(
+            spots: List.generate(
+              closes.length,
+              (index) => FlSpot(index.toDouble(), closes[index]),
+            ),
+            isCurved: true,
+            color: AppColors.primaryLight,
+            barWidth: 2.5,
+            dotData: const FlDotData(show: false),
+            belowBarData: BarAreaData(
+              show: true,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  AppColors.primary.withValues(alpha: .24),
+                  AppColors.primary.withValues(alpha: .01),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAiAnalysis(WidgetRef ref, Stock stock) {
+    final analysis = ref.watch(stockAnalysisProvider(stock.symbol));
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.surfaceElevated, AppColors.surface],
+        ),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        border: Border.all(
+          color: AppColors.borderHighlight.withValues(alpha: .45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                color: AppColors.primaryLight,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text('Analisis AI', style: AppTypography.heading3),
+              ),
+              IconButton(
+                onPressed: () =>
+                    ref.invalidate(stockAnalysisProvider(stock.symbol)),
+                tooltip: 'Muat ulang analisis',
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          analysis.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(AppSpacing.lg),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (_, _) => _DataUnavailable(
+              message: 'Analisis belum tersedia. Coba muat ulang nanti.',
+              onRetry: () =>
+                  ref.invalidate(stockAnalysisProvider(stock.symbol)),
+            ),
+            data: (response) {
+              final quant = response['quantitative'];
+              if (quant is! Map) {
+                return const _DataUnavailable(
+                  message: 'Hasil analisis kuantitatif tidak tersedia.',
+                );
+              }
+              final indicators = quant['indicators'] is Map
+                  ? Map<String, dynamic>.from(quant['indicators'] as Map)
+                  : const <String, dynamic>{};
+              final levels = quant['levels'] is Map
+                  ? Map<String, dynamic>.from(quant['levels'] as Map)
+                  : const <String, dynamic>{};
+              final risk = quant['risk'] is Map
+                  ? Map<String, dynamic>.from(quant['risk'] as Map)
+                  : const <String, dynamic>{};
+              final explanation = response['ai_explanation'];
+              final narrative = explanation is Map
+                  ? explanation['explanation']?.toString()
+                  : null;
+              final direction =
+                  quant['direction']?.toString() ?? 'Tidak tersedia';
+              final color = direction == 'Bullish'
+                  ? AppColors.positive
+                  : direction == 'Bearish'
+                  ? AppColors.negative
+                  : AppColors.warning;
+              final evidence = quant['evidence'] is List
+                  ? (quant['evidence'] as List).whereType<String>().toList(
+                      growable: false,
+                    )
+                  : const <String>[];
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    direction,
+                    style: AppTypography.heading1.copyWith(
+                      color: color,
+                      fontSize: 28,
+                    ),
+                  ),
+                  Text(
+                    'Skor teknikal ${quant['score'] ?? '—'}/100',
+                    style: AppTypography.bodySmall,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      _AnalysisMetric(
+                        label: 'RSI (14)',
+                        value: _formatMetric(indicators['rsi14']),
+                      ),
+                      _AnalysisMetric(
+                        label: 'Support',
+                        value: _formatPrice(levels['support']),
+                      ),
+                      _AnalysisMetric(
+                        label: 'Resistance',
+                        value: _formatPrice(levels['resistance']),
+                      ),
+                      _AnalysisMetric(
+                        label: 'Risiko',
+                        value: risk['risk_level']?.toString() ?? '—',
+                      ),
+                    ],
+                  ),
+                  if (evidence.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Text('Alasan', style: AppTypography.heading3),
+                    const SizedBox(height: AppSpacing.sm),
+                    for (final reason in evidence)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.check_circle,
+                              color: AppColors.positive,
+                              size: 17,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                reason,
+                                style: AppTypography.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  if (narrative != null && narrative.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      narrative,
+                      style: AppTypography.bodySmall.copyWith(height: 1.5),
+                    ),
+                  ],
+                  if (quant['invalidation'] != null) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      quant['invalidation'].toString(),
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Data historis bukan data real-time. Analisis bersifat edukatif, '
+                    'bukan jaminan hasil investasi.',
+                    style: AppTypography.caption,
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  static double? _asDouble(dynamic value) =>
+      value is num ? value.toDouble() : null;
+
+  String _formatMetric(dynamic value) {
+    final number = _asDouble(value);
+    if (number == null) return '—';
+    return NumberFormat.decimalPatternDigits(
+      locale: 'id_ID',
+      decimalDigits: 2,
+    ).format(number);
+  }
+
+  String _formatPrice(dynamic value) {
+    final number = _asDouble(value);
+    return number == null ? '—' : _priceFormatter.format(number);
   }
 
   Widget _buildDataDisclaimer() {
@@ -479,23 +806,13 @@ class StockDetailPage extends ConsumerWidget {
     return const Divider(height: 20, color: AppColors.border);
   }
 
-  Widget _buildNotFound(BuildContext context) {
-    return _MessageState(
-      icon: Icons.search_off_rounded,
-      title: 'Saham tidak ditemukan',
-      message: 'Data untuk kode saham $ticker tidak tersedia.',
-      actionLabel: 'Kembali',
-      onAction: () => context.pop(),
-    );
-  }
-
   Widget _buildError(WidgetRef ref) {
     return _MessageState(
       icon: Icons.cloud_off_rounded,
       title: 'Gagal memuat detail saham',
       message: 'Periksa koneksi internet dan server StockTech.',
       actionLabel: 'Coba lagi',
-      onAction: () => ref.invalidate(stocksProvider),
+      onAction: () => ref.invalidate(stockInfoProvider(ticker)),
     );
   }
 
@@ -594,6 +911,65 @@ class _InformationRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AnalysisMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _AnalysisMetric({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 105),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTypography.caption),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            value,
+            style: AppTypography.body.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DataUnavailable extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+
+  const _DataUnavailable({required this.message, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySmall,
+          ),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
+        ],
+      ),
     );
   }
 }
