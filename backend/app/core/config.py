@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     # AI (Groq)
     groq_api_key: SecretStr | None = None
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "openai/gpt-oss-120b"
 
     # CORS
     cors_origins: str = "http://localhost:3000"

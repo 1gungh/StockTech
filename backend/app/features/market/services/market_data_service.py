@@ -382,18 +382,73 @@ class MarketDataService:
                 upstream_status=400,
             )
 
-        instruments_resp = await self.get_instruments()
-        valid = [s for s in instruments_resp.data if s.last is not None and s.change_pct is not None]
+        # Scan broader Papan Utama IDX universe (top 120 liquid/main-board equities)
+        # so Top Gainers / Top Losers reflect true market movers beyond just 30 LQ45 stocks.
+        utama_pool = [s for s in IDX_STOCK_MASTER if s.get("board") == "Utama"][:120]
+        if not utama_pool:
+            instruments_resp = await self.get_instruments()
+            pool_items = instruments_resp.data
+            meta_resp = instruments_resp.metadata
+        else:
+            yf_symbols = [normalize_idx_symbol(item["ticker"]) for item in utama_pool]
+            quotes, cached, is_stale, retrieved_at = await self._get_or_fetch(
+                "movers_utama_120_quotes",
+                self._quote_ttl,
+                lambda: self._provider.get_batch_quotes(yf_symbols),
+            )
+            pool_items = []
+            for meta in utama_pool:
+                ticker = meta["ticker"]
+                yf_sym = normalize_idx_symbol(ticker)
+                curated = UNIVERSE_BY_TICKER.get(ticker, {})
+                q = quotes.get(yf_sym, {})
+                pool_items.append(
+                    StockInstrument(
+                        symbol=ticker,
+                        yf_symbol=yf_sym,
+                        name=meta.get("name") or curated.get("name") or ticker,
+                        sector=meta.get("sector") or curated.get("sector"),
+                        subsector=curated.get("subsector"),
+                        board=meta.get("board"),
+                        indexes=meta.get("indexes") or curated.get("indexes") or [],
+                        last=q.get("last"),
+                        previous_close=q.get("previous_close"),
+                        change=q.get("change"),
+                        change_pct=q.get("change_pct"),
+                        open=q.get("open"),
+                        high=q.get("high"),
+                        low=q.get("low"),
+                        volume=q.get("volume"),
+                        sparkline=q.get("sparkline", []),
+                        last_bar_timestamp=q.get("last_bar_timestamp"),
+                    )
+                )
+            freshness = "stale" if is_stale else ("cached" if cached else "fresh")
+            meta_resp = DataMetadata(
+                symbol="IDX_UTAMA_MOVERS",
+                yf_symbol="*.JK",
+                source=f"{IDX_STOCK_MASTER_SOURCE} + {self._provider.source_name}",
+                retrieved_at=retrieved_at,
+                period="5d",
+                interval="1d",
+                freshness=freshness,
+                cached=cached,
+                note=f"Top Movers dari {len(utama_pool)} saham Papan Utama BEI (data EOD/delayed Yahoo Finance).",
+            )
+
+        valid = [s for s in pool_items if s.last is not None and s.change_pct is not None]
 
         if category == "gainers":
-            sorted_items = sorted(valid, key=lambda x: x.change_pct or 0.0, reverse=True)
+            positives = [s for s in valid if (s.change_pct or 0.0) > 0]
+            sorted_items = sorted(positives or valid, key=lambda x: x.change_pct or 0.0, reverse=True)
         elif category == "losers":
-            sorted_items = sorted(valid, key=lambda x: x.change_pct or 0.0)
+            negatives = [s for s in valid if (s.change_pct or 0.0) < 0]
+            sorted_items = sorted(negatives or valid, key=lambda x: x.change_pct or 0.0)
         else:
             sorted_items = sorted(valid, key=lambda x: x.volume or 0, reverse=True)
 
         return MarketMoversResponse(
-            metadata=instruments_resp.metadata,
+            metadata=meta_resp,
             category=category,  # type: ignore[arg-type]
             items=sorted_items[:limit],
         )
