@@ -26,4 +26,4 @@ All market data flows through `MarketDataProvider` so YFinance can be swapped or
 
 The Flutter Home dashboard reads the IHSG summary, movers, and sentiment from the backend. Stock Detail requests historical OHLCV bars and quantitative analysis. AI Chat sends user prompts to `/ai/chat`. Watchlist reads and mutates the authenticated `/watchlist` endpoints.
 
-The API router currently registers health, auth, market/stocks, stock analysis, AI, and watchlist. Profile, news, strategy, and portfolio features are not yet exposed through the API. Groq explanations are optional; quantitative results remain backend-generated.
+The API router registers health, auth, profile, market/stocks, charts, stock analysis & trading plan, news & disclosures, AI, strategy lab, and watchlist. Portfolio is permanently out of scope and removed. Groq explanations are optional; quantitative results remain backend-generated.

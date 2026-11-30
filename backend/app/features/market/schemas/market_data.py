@@ -30,6 +30,10 @@ class StockInstrument(BaseModel):
     name: str
     sector: str | None = None
     subsector: str | None = None
+    board: str | None = None
+    listing_date: str | None = None
+    listing_status: str | None = "ACTIVE"
+    data_available: bool = True
     indexes: list[str] = Field(default_factory=list)
     last: float | None = None
     previous_close: float | None = None
@@ -46,6 +50,11 @@ class StockInstrument(BaseModel):
 class MarketInstrumentsResponse(BaseModel):
     metadata: DataMetadata
     total: int
+    page: int = 1
+    limit: int = 50
+    has_more: bool = False
+    sectors: list[str] = Field(default_factory=list)
+    boards: list[str] = Field(default_factory=list)
     data: list[StockInstrument]
 
 

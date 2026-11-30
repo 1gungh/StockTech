@@ -28,7 +28,9 @@ import '../../features/market/presentation/pages/market_page.dart';
 
 // Stock Detail
 import '../../features/ai_analysis/presentation/pages/ai_chat_page.dart';
+import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/stock_detail/presentation/pages/stock_detail_page.dart';
+import '../../features/strategy_lab/presentation/pages/strategy_lab_page.dart';
 import '../../features/watchlist/presentation/pages/watchlist_page.dart';
 
 // Navigation
@@ -95,12 +97,17 @@ final GoRouter appRouter = GoRouter(
       },
       branches: [
         // Home
-
         StatefulShellBranch(
           routes: [
             GoRoute(
               path: AppRoutes.home,
               builder: (context, state) => const HomePage(),
+              routes: [
+                GoRoute(
+                  path: 'profile',
+                  builder: (context, state) => const ProfilePage(),
+                ),
+              ],
             ),
           ],
         ),
@@ -130,12 +137,7 @@ final GoRouter appRouter = GoRouter(
           routes: [
             GoRoute(
               path: AppRoutes.strategyLab,
-              builder: (context, state) {
-                return const FeaturePlaceholderPage(
-                  title: 'Strategy Lab',
-                  description: 'Pengembangan dan pengujian strategi investasi.',
-                );
-              },
+              builder: (context, state) => const StrategyLabPage(),
             ),
           ],
         ),
@@ -150,17 +152,6 @@ final GoRouter appRouter = GoRouter(
           ],
         ),
       ],
-    ),
-
-    // Profile
-    GoRoute(
-      path: AppRoutes.profile,
-      builder: (context, state) {
-        return const FeaturePlaceholderPage(
-          title: 'Profile',
-          description: 'Profil dan pengaturan pengguna.',
-        );
-      },
     ),
 
     // Dynamic Stock Detail

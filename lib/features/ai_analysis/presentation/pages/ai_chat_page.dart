@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../app/router/app_routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../market/presentation/providers/market_providers.dart';
+import '../../../trading_plan/presentation/widgets/trading_plan_card.dart';
 import '../../data/datasources/ai_remote_data_source.dart';
 
 final aiRemoteDataSourceProvider = Provider<AiRemoteDataSource>((ref) {
@@ -443,6 +446,12 @@ class _AiChatPageState extends ConsumerState<AiChatPage> {
               const SizedBox(height: AppSpacing.md),
               _buildQuantitativeCard(message),
             ],
+            if (!message.isUser &&
+                message.symbol != null &&
+                message.symbol!.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _AiTradingPlanQuickAction(symbol: message.symbol!),
+            ],
             if (message.candidates.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               _buildCandidates(message.candidates),
@@ -748,6 +757,86 @@ class _ProviderTag extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AiTradingPlanQuickAction extends StatefulWidget {
+  final String symbol;
+
+  const _AiTradingPlanQuickAction({required this.symbol});
+
+  @override
+  State<_AiTradingPlanQuickAction> createState() =>
+      _AiTradingPlanQuickActionState();
+}
+
+class _AiTradingPlanQuickActionState extends State<_AiTradingPlanQuickAction> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primaryLight,
+                side: const BorderSide(color: AppColors.borderHighlight),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+              ),
+              icon: Icon(
+                _expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.candlestick_chart_rounded,
+                size: 16,
+              ),
+              label: Text(
+                _expanded
+                    ? 'Tutup Trading Plan ${widget.symbol}'
+                    : 'Trading Plan ${widget.symbol}',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => context.push(AppRoutes.stock(widget.symbol)),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.accentBlue,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 8,
+                ),
+              ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 15),
+              label: Text(
+                'Buka Grafik ${widget.symbol}',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.accentBlue,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: AppSpacing.sm),
+          TradingPlanCard(symbol: widget.symbol),
+        ],
+      ],
     );
   }
 }

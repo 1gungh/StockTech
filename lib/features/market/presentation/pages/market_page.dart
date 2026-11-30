@@ -9,7 +9,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
 
-import '../../domain/entities/stock.dart';
 import '../providers/market_providers.dart';
 import '../widgets/stock_card.dart';
 import '../widgets/stock_search_field.dart';
@@ -23,17 +22,35 @@ class MarketPage extends ConsumerStatefulWidget {
 
 class _MarketPageState extends ConsumerState<MarketPage> {
   Timer? _searchDebounce;
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 280) {
+      ref.read(stockUniverseControllerProvider.notifier).loadMore();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final stocks = ref.watch(filteredStocksProvider);
-    final query = ref.watch(stockSearchQueryProvider);
+    final state = ref.watch(stockUniverseControllerProvider);
+    final controller = ref.read(stockUniverseControllerProvider.notifier);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -48,76 +65,33 @@ class _MarketPageState extends ConsumerState<MarketPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildHeader(ref),
-
-              const SizedBox(height: AppSpacing.lg),
-
+              _buildHeader(state, controller),
+              const SizedBox(height: AppSpacing.md),
               StockSearchField(
                 onChanged: (value) {
                   _searchDebounce?.cancel();
                   _searchDebounce = Timer(
-                    const Duration(milliseconds: 350),
+                    const Duration(milliseconds: 300),
                     () {
                       if (mounted) {
-                        ref.read(stockSearchQueryProvider.notifier).state =
-                            value;
+                        controller.setQuery(value);
                       }
                     },
                   );
                 },
               ),
-
-              const SizedBox(height: AppSpacing.lg),
-
-              _buildListHeader(stocks),
-
+              if (state.boards.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                _buildBoardFilterRow(state, controller),
+              ],
+              if (state.sectors.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                _buildSectorFilterRow(state, controller),
+              ],
               const SizedBox(height: AppSpacing.md),
-
-              Expanded(
-                child: stocks.when(
-                  data: (items) {
-                    if (items.isEmpty) {
-                      return _buildEmptyState(query);
-                    }
-
-                    return RefreshIndicator(
-                      color: AppColors.primaryLight,
-                      backgroundColor: AppColors.surface,
-
-                      // Refresh stock data
-                      onRefresh: () {
-                        return ref
-                            .refresh(stocksProvider.future)
-                            .then<void>((_) {});
-                      },
-
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        itemCount: items.length,
-                        separatorBuilder: (_, _) {
-                          return const SizedBox(height: AppSpacing.md);
-                        },
-                        itemBuilder: (context, index) {
-                          final stock = items[index];
-
-                          return StockCard(
-                            stock: stock,
-                            onTap: () {
-                              context.push(AppRoutes.stock(stock.symbol));
-                            },
-                          );
-                        },
-                      ),
-                    );
-                  },
-                  loading: () {
-                    return const Center(child: CircularProgressIndicator());
-                  },
-                  error: (error, stackTrace) {
-                    return _buildErrorState(ref);
-                  },
-                ),
-              ),
+              _buildListHeader(state),
+              const SizedBox(height: AppSpacing.sm),
+              Expanded(child: _buildBody(state, controller)),
             ],
           ),
         ),
@@ -125,7 +99,10 @@ class _MarketPageState extends ConsumerState<MarketPage> {
     );
   }
 
-  Widget _buildHeader(WidgetRef ref) {
+  Widget _buildHeader(
+    StockUniverseState state,
+    StockUniverseController controller,
+  ) {
     return Row(
       children: [
         Expanded(
@@ -133,12 +110,14 @@ class _MarketPageState extends ConsumerState<MarketPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Pasar Saham',
-                style: AppTypography.heading1.copyWith(fontSize: 25),
+                'Pasar Saham BEI',
+                style: AppTypography.heading1.copyWith(fontSize: 24),
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               Text(
-                'Cari emiten BEI dan lihat data pasar yang tersedia.',
+                state.total > 0
+                    ? 'Jelajahi ${state.total} emiten terdaftar di Bursa Efek Indonesia.'
+                    : 'Jelajahi seluruh emiten aktif Bursa Efek Indonesia.',
                 style: AppTypography.bodySmall,
               ),
             ],
@@ -146,9 +125,7 @@ class _MarketPageState extends ConsumerState<MarketPage> {
         ),
         IconButton(
           tooltip: 'Muat ulang data',
-          onPressed: () {
-            ref.invalidate(stocksProvider);
-          },
+          onPressed: controller.loadInitial,
           style: IconButton.styleFrom(
             backgroundColor: AppColors.surface,
             foregroundColor: AppColors.primaryLight,
@@ -163,24 +140,129 @@ class _MarketPageState extends ConsumerState<MarketPage> {
     );
   }
 
-  Widget _buildListHeader(AsyncValue<List<Stock>> stocks) {
-    final count = stocks.valueOrNull?.length;
+  Widget _buildBoardFilterRow(
+    StockUniverseState state,
+    StockUniverseController controller,
+  ) {
+    final options = <String?>[null, ...state.boards];
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+        itemBuilder: (context, index) {
+          final board = options[index];
+          final selected = state.selectedBoard == board;
+          final label = board == null ? 'Semua Papan' : 'Papan $board';
+          return _FilterPill(
+            label: label,
+            selected: selected,
+            onTap: () => controller.setBoard(board),
+          );
+        },
+      ),
+    );
+  }
 
+  Widget _buildSectorFilterRow(
+    StockUniverseState state,
+    StockUniverseController controller,
+  ) {
+    final options = <String?>[null, ...state.sectors];
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+        itemBuilder: (context, index) {
+          final sector = options[index];
+          final selected = state.selectedSector == sector;
+          return _FilterPill(
+            label: sector ?? 'Semua Sektor',
+            selected: selected,
+            compact: true,
+            onTap: () => controller.setSector(sector),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildListHeader(StockUniverseState state) {
     return Row(
       children: [
         Expanded(
-          child: Text('Daftar Saham Terpantau', style: AppTypography.heading3),
+          child: Text('Daftar Emiten BEI', style: AppTypography.heading3),
         ),
         Text(
-          count == null
+          state.isLoading && state.items.isEmpty
               ? 'Memuat...'
-              : '$count ${count == 1 ? 'hasil' : 'saham'}',
+              : 'Menampilkan ${state.items.length} dari ${state.total} saham',
           style: AppTypography.caption.copyWith(
             color: AppColors.primaryLight,
             fontWeight: FontWeight.w600,
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildBody(
+    StockUniverseState state,
+    StockUniverseController controller,
+  ) {
+    if (state.isLoading && state.items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (state.error != null && state.items.isEmpty) {
+      return _buildErrorState(state.error!, controller);
+    }
+
+    if (state.items.isEmpty) {
+      return _buildEmptyState(state.query);
+    }
+
+    return RefreshIndicator(
+      color: AppColors.primaryLight,
+      backgroundColor: AppColors.surface,
+      onRefresh: controller.loadInitial,
+      child: ListView.separated(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: state.items.length + (state.hasMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
+        itemBuilder: (context, index) {
+          if (index >= state.items.length) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              child: Center(
+                child: state.isLoadingMore
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: controller.loadMore,
+                        icon: const Icon(Icons.expand_more_rounded),
+                        label: const Text('Muat lebih banyak saham'),
+                      ),
+              ),
+            );
+          }
+
+          final stock = state.items[index];
+          return StockCard(
+            stock: stock,
+            onTap: () {
+              context.push(AppRoutes.stock(stock.symbol));
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -202,7 +284,7 @@ class _MarketPageState extends ConsumerState<MarketPage> {
           const SizedBox(height: 6),
           Text(
             query.isEmpty
-                ? 'Coba muat ulang data.'
+                ? 'Coba ubah filter sektor/papan atau muat ulang.'
                 : 'Periksa kembali kode atau nama perusahaan.',
             style: AppTypography.bodySmall,
             textAlign: TextAlign.center,
@@ -212,7 +294,10 @@ class _MarketPageState extends ConsumerState<MarketPage> {
     );
   }
 
-  Widget _buildErrorState(WidgetRef ref) {
+  Widget _buildErrorState(
+    String message,
+    StockUniverseController controller,
+  ) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -232,19 +317,60 @@ class _MarketPageState extends ConsumerState<MarketPage> {
             ),
             const SizedBox(height: 7),
             Text(
-              'Periksa koneksi internet dan server StockTech.',
+              message,
               style: AppTypography.bodySmall,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              onPressed: () {
-                ref.invalidate(stocksProvider);
-              },
+              onPressed: controller.loadInitial,
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Coba lagi'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 12 : 14,
+          vertical: compact ? 6 : 7,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.full),
+          border: Border.all(
+            color: selected ? AppColors.primaryLight : AppColors.border,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: AppTypography.caption.copyWith(
+            color: selected ? AppColors.white : AppColors.textSecondary,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
         ),
       ),
     );

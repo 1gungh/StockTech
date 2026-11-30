@@ -1,5 +1,7 @@
 import asyncio
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from time import monotonic
 from typing import Any
 
@@ -59,6 +61,35 @@ IDX_UNIVERSE: list[dict[str, Any]] = [
 UNIVERSE_BY_TICKER: dict[str, dict[str, Any]] = {
     item["ticker"]: item for item in IDX_UNIVERSE
 }
+
+
+def _load_idx_stock_master() -> tuple[list[dict[str, Any]], str]:
+    master_path = Path(__file__).resolve().parents[1] / "data" / "idx_stock_master.json"
+    if master_path.exists():
+        try:
+            payload = json.loads(master_path.read_text(encoding="utf-8"))
+            stocks = payload.get("stocks")
+            if isinstance(stocks, list) and stocks:
+                return stocks, str(payload.get("source") or "idx_stock_master.json")
+        except Exception:
+            pass
+    return list(IDX_UNIVERSE), "curated_lq45_fallback"
+
+
+IDX_STOCK_MASTER, IDX_STOCK_MASTER_SOURCE = _load_idx_stock_master()
+
+MASTER_BY_TICKER: dict[str, dict[str, Any]] = {
+    item["ticker"]: item for item in IDX_STOCK_MASTER
+}
+
+IDX_SECTORS: list[str] = sorted(
+    {str(item.get("sector")) for item in IDX_STOCK_MASTER if item.get("sector") and item.get("sector") != "Lainnya"}
+)
+
+IDX_BOARDS: list[str] = [
+    b for b in ("Utama", "Pengembangan", "Akselerasi", "Ekonomi Baru", "Pemantauan Khusus")
+    if any(item.get("board") == b for item in IDX_STOCK_MASTER)
+]
 
 
 @dataclass
@@ -188,6 +219,118 @@ class MarketDataService:
                 note="Data EOD/delayed dari Yahoo Finance untuk saham pilihan BEI.",
             ),
             total=len(instruments),
+            page=1,
+            limit=len(instruments),
+            has_more=False,
+            sectors=IDX_SECTORS,
+            boards=IDX_BOARDS,
+            data=instruments,
+        )
+
+    async def get_stock_universe(
+        self,
+        *,
+        page: int = 1,
+        limit: int = 30,
+        sector: str | None = None,
+        board: str | None = None,
+        q: str | None = None,
+        with_quotes: bool = True,
+    ) -> MarketInstrumentsResponse:
+        """Return paginated, filterable stocks from the full 951+ IDX Stock Master."""
+        filtered = IDX_STOCK_MASTER
+        if sector and sector.strip().lower() not in ("", "semua", "all"):
+            sec_lower = sector.strip().lower()
+            filtered = [s for s in filtered if (s.get("sector") or "").lower() == sec_lower]
+        if board and board.strip().lower() not in ("", "semua", "all"):
+            brd_lower = board.strip().lower()
+            filtered = [s for s in filtered if (s.get("board") or "").lower() == brd_lower]
+        if q and q.strip():
+            ql = q.strip().lower()
+            exact = [s for s in filtered if s["ticker"].lower() == ql]
+            prefix = [s for s in filtered if s["ticker"].lower().startswith(ql) and s["ticker"].lower() != ql]
+            rest = [
+                s for s in filtered
+                if s not in exact and s not in prefix and (
+                    ql in s["ticker"].lower()
+                    or ql in (s.get("name") or "").lower()
+                    or ql in (s.get("sector") or "").lower()
+                )
+            ]
+            filtered = exact + prefix + rest
+
+        total = len(filtered)
+        start = max(0, (page - 1) * limit)
+        page_items = filtered[start : start + limit]
+        has_more = (start + len(page_items)) < total
+
+        quotes: dict[str, dict[str, Any]] = {}
+        cached = False
+        is_stale = False
+        retrieved_at = now_jakarta().isoformat()
+
+        if with_quotes and page_items:
+            yf_symbols = [normalize_idx_symbol(item["ticker"]) for item in page_items]
+            cache_key = f"universe_quotes:{','.join(yf_symbols)}"
+            try:
+                quotes, cached, is_stale, retrieved_at = await self._get_or_fetch(
+                    cache_key,
+                    self._quote_ttl,
+                    lambda: self._provider.get_batch_quotes(yf_symbols),
+                )
+            except MarketProviderError:
+                quotes = {}
+
+        instruments: list[StockInstrument] = []
+        for meta in page_items:
+            ticker = meta["ticker"]
+            yf_sym = normalize_idx_symbol(ticker)
+            curated = UNIVERSE_BY_TICKER.get(ticker, {})
+            quote = quotes.get(yf_sym, {})
+            instruments.append(
+                StockInstrument(
+                    symbol=ticker,
+                    yf_symbol=yf_sym,
+                    name=meta.get("name") or curated.get("name") or ticker,
+                    sector=meta.get("sector") or curated.get("sector"),
+                    subsector=curated.get("subsector"),
+                    board=meta.get("board"),
+                    listing_date=meta.get("listing_date"),
+                    listing_status=meta.get("listing_status", "ACTIVE"),
+                    data_available=True,
+                    indexes=meta.get("indexes") or curated.get("indexes") or [],
+                    last=quote.get("last"),
+                    previous_close=quote.get("previous_close"),
+                    change=quote.get("change"),
+                    change_pct=quote.get("change_pct"),
+                    open=quote.get("open"),
+                    high=quote.get("high"),
+                    low=quote.get("low"),
+                    volume=quote.get("volume"),
+                    sparkline=quote.get("sparkline", []),
+                    last_bar_timestamp=quote.get("last_bar_timestamp"),
+                )
+            )
+
+        freshness = "stale" if is_stale else ("cached" if cached else "fresh")
+        return MarketInstrumentsResponse(
+            metadata=DataMetadata(
+                symbol="IDX_STOCK_MASTER",
+                yf_symbol="*.JK",
+                source=f"{IDX_STOCK_MASTER_SOURCE} + {self._provider.source_name}",
+                retrieved_at=retrieved_at,
+                period="5d",
+                interval="1d",
+                freshness=freshness,
+                cached=cached,
+                note=f"Daftar {len(IDX_STOCK_MASTER)} emiten BEI gratis ({IDX_STOCK_MASTER_SOURCE}); harga EOD/delayed dari Yahoo Finance.",
+            ),
+            total=total,
+            page=page,
+            limit=limit,
+            has_more=has_more,
+            sectors=IDX_SECTORS,
+            boards=IDX_BOARDS,
             data=instruments,
         )
 
@@ -293,7 +436,8 @@ class MarketDataService:
             self._quote_ttl,
             lambda: self._provider.get_stock_info(yf_sym),
         )
-        universe_meta = UNIVERSE_BY_TICKER.get(ticker, {})
+        universe_meta = MASTER_BY_TICKER.get(ticker) or UNIVERSE_BY_TICKER.get(ticker) or {}
+        curated_meta = UNIVERSE_BY_TICKER.get(ticker, {})
         freshness = "stale" if is_stale else ("cached" if cached else "fresh")
 
         return StockInfoResponse(
@@ -311,7 +455,7 @@ class MarketDataService:
             yf_symbol=yf_sym,
             name=universe_meta.get("name") or info.get("name") or ticker,
             sector=universe_meta.get("sector") or info.get("sector"),
-            subsector=universe_meta.get("subsector") or info.get("subsector"),
+            subsector=curated_meta.get("subsector") or info.get("subsector"),
             currency=info.get("currency", "IDR"),
             indexes=universe_meta.get("indexes", []),
             last=info.get("last"),
@@ -336,70 +480,75 @@ class MarketDataService:
     async def search_stocks(self, query: str) -> StockSearchResponse:
         q = query.strip().lower()
         if not q:
-            instruments_resp = await self.get_instruments()
+            univ = await self.get_stock_universe(page=1, limit=30, with_quotes=True)
             return StockSearchResponse(
                 query=query,
-                total=len(instruments_resp.data),
-                items=instruments_resp.data,
+                total=univ.total,
+                items=univ.data,
+                metadata=univ.metadata,
             )
 
-        cache_key = f"search:{q}"
-        try:
-            search_results, search_cached, search_stale, _ = await self._get_or_fetch(
-                cache_key,
-                self._quote_ttl,
-                lambda: self._provider.search_stocks(query.strip(), limit=20),
+        # 1. Instant local search across all 951+ IDX Stock Master entries
+        exact = [s for s in IDX_STOCK_MASTER if s["ticker"].lower() == q]
+        prefix = [s for s in IDX_STOCK_MASTER if s["ticker"].lower().startswith(q) and s["ticker"].lower() != q]
+        contains = [
+            s for s in IDX_STOCK_MASTER
+            if s not in exact and s not in prefix and (
+                q in s["ticker"].lower()
+                or q in (s.get("name") or "").lower()
+                or q in (s.get("sector") or "").lower()
             )
-        except MarketProviderError:
-            # Keep curated IDX instruments searchable if provider's directory fails.
-            instruments_resp = await self.get_instruments()
-            matched = [
-                item
-                for item in instruments_resp.data
-                if q in item.symbol.lower()
-                or q in item.name.lower()
-                or (item.sector and q in item.sector.lower())
-            ]
-            return StockSearchResponse(
-                query=query,
-                total=len(matched),
-                items=matched,
-            )
+        ]
+        local_matches = (exact + prefix + contains)[:20]
 
-        if not search_results:
-            search_cached = False
-            search_stale = False
-            instruments_resp = await self.get_instruments()
-            search_results = [
-                {
-                    "symbol": item.symbol,
-                    "yf_symbol": item.yf_symbol,
-                    "name": item.name,
-                    "sector": item.sector,
-                    "subsector": item.subsector,
-                }
-                for item in instruments_resp.data
-                if q in item.symbol.lower()
-                or q in item.name.lower()
-                or (item.sector and q in item.sector.lower())
-            ]
+        search_results: list[dict[str, Any]] = []
+        search_cached = False
+        search_stale = False
+
+        if local_matches:
+            for s in local_matches:
+                curated = UNIVERSE_BY_TICKER.get(s["ticker"], {})
+                search_results.append(
+                    {
+                        "symbol": s["ticker"],
+                        "yf_symbol": normalize_idx_symbol(s["ticker"]),
+                        "name": s.get("name") or s["ticker"],
+                        "sector": s.get("sector") or curated.get("sector"),
+                        "subsector": curated.get("subsector"),
+                        "board": s.get("board"),
+                        "listing_status": s.get("listing_status", "ACTIVE"),
+                        "indexes": s.get("indexes") or curated.get("indexes") or [],
+                    }
+                )
+        else:
+            # 2. Fallback to Yahoo Finance directory search for newly listed / unlisted symbols
+            cache_key = f"search:{q}"
+            try:
+                search_results, search_cached, search_stale, _ = await self._get_or_fetch(
+                    cache_key,
+                    self._quote_ttl,
+                    lambda: self._provider.search_stocks(query.strip(), limit=20),
+                )
+            except MarketProviderError:
+                search_results = []
 
         quotes: dict[str, dict[str, Any]] = {}
+        quote_cached = False
+        quote_stale = False
         quote_note = None
-        try:
-            quotes, quote_cached, quote_stale, _ = await self._get_or_fetch(
-                f"search_quotes:{q}",
-                self._quote_ttl,
-                lambda: self._provider.get_batch_quotes(
-                    [item["yf_symbol"] for item in search_results]
-                ),
-            )
-        except MarketProviderError:
-            quote_cached = False
-            quote_stale = False
-            quote_note = "Harga terbaru tidak tersedia; hasil pencarian tetap ditampilkan."
+        if search_results:
+            try:
+                quotes, quote_cached, quote_stale, _ = await self._get_or_fetch(
+                    f"search_quotes:{q}",
+                    self._quote_ttl,
+                    lambda: self._provider.get_batch_quotes(
+                        [item["yf_symbol"] for item in search_results]
+                    ),
+                )
+            except MarketProviderError:
+                quote_note = "Harga terbaru tidak tersedia; hasil pencarian tetap ditampilkan."
 
-        items = []
+        items: list[StockInstrument] = []
         for result in search_results:
             yf_symbol = result["yf_symbol"]
             quote = quotes.get(yf_symbol, {})
@@ -410,6 +559,10 @@ class MarketDataService:
                     name=result["name"],
                     sector=result.get("sector"),
                     subsector=result.get("subsector"),
+                    board=result.get("board"),
+                    listing_status=result.get("listing_status", "ACTIVE"),
+                    data_available=True,
+                    indexes=result.get("indexes") or [],
                     last=quote.get("last"),
                     previous_close=quote.get("previous_close"),
                     change=quote.get("change"),
@@ -429,8 +582,8 @@ class MarketDataService:
             items=items,
             metadata=DataMetadata(
                 symbol="IDX_SEARCH",
-                yf_symbol="Yahoo Finance search",
-                source=self._provider.source_name,
+                yf_symbol="*.JK",
+                source=f"{IDX_STOCK_MASTER_SOURCE} + {self._provider.source_name}",
                 retrieved_at=now_jakarta().isoformat(),
                 period="5d",
                 interval="1d",
@@ -440,6 +593,6 @@ class MarketDataService:
                     else ("cached" if search_cached or quote_cached else "fresh")
                 ),
                 cached=search_cached or quote_cached,
-                note=quote_note or "Cakupan mengikuti listing saham BEI yang tersedia di Yahoo Finance.",
+                note=quote_note or f"Pencarian mencakup {len(IDX_STOCK_MASTER)} emiten BEI + Yahoo Finance.",
             ),
         )

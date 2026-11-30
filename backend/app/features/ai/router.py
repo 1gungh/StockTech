@@ -1,11 +1,16 @@
 import re
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.features.ai.groq_service import GroqExplanationService
 from app.features.ai.quant_engine import compute_technical_analysis
+from app.features.ai.trading_plan import (
+    HorizonType,
+    compute_trading_plan,
+    map_freshness_to_data_status,
+)
 from app.features.market.dependencies import get_market_data_service
 from app.features.market.providers.market_data_provider import MarketProviderError, now_jakarta
 from app.features.market.services.market_data_service import IDX_UNIVERSE, MarketDataService
@@ -74,6 +79,81 @@ async def get_stock_analysis(
         "yf_symbol": history.metadata.yf_symbol,
         "quantitative": quant,
         "ai_explanation": ai_expl,
+    }
+
+
+@stocks_analysis_router.get("/{symbol}/trading-plan")
+async def get_stock_trading_plan(
+    symbol: str,
+    service: Annotated[MarketDataService, Depends(get_market_data_service)],
+    horizon: HorizonType = Query(default="H5"),
+    min_rr: float = Query(default=1.5, ge=0.5, le=10.0),
+    explain: bool = Query(default=True),
+) -> dict[str, Any]:
+    period = "2y" if horizon == "H60" else "1y"
+    try:
+        history = await service.get_stock_history(symbol, period=period, interval="1d")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except MarketProviderError as exc:
+        raise HTTPException(status_code=exc.upstream_status, detail=exc.message) from exc
+
+    bars = [b.model_dump() for b in history.bars]
+    data_status = map_freshness_to_data_status(history.metadata.freshness, history.metadata.source)
+
+    try:
+        plan = compute_trading_plan(
+            bars,
+            symbol=history.metadata.symbol,
+            horizon=horizon,
+            min_rr=min_rr,
+            data_status=data_status,
+            metadata=history.metadata.model_dump(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if explain:
+        plan["ai_explanation"] = _groq_service.explain_trading_plan(history.metadata.symbol, plan)
+    else:
+        plan["ai_explanation"] = None
+    return plan
+
+
+@stocks_analysis_router.get("/{symbol}/trading-plan/multi")
+async def get_stock_trading_plan_multi(
+    symbol: str,
+    service: Annotated[MarketDataService, Depends(get_market_data_service)],
+    min_rr: float = Query(default=1.5, ge=0.5, le=10.0),
+) -> dict[str, Any]:
+    try:
+        history = await service.get_stock_history(symbol, period="2y", interval="1d")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except MarketProviderError as exc:
+        raise HTTPException(status_code=exc.upstream_status, detail=exc.message) from exc
+
+    bars = [b.model_dump() for b in history.bars]
+    data_status = map_freshness_to_data_status(history.metadata.freshness, history.metadata.source)
+    meta = history.metadata.model_dump()
+
+    plans: dict[str, Any] = {}
+    for h in ("H1", "H5", "H20", "H60"):
+        try:
+            plans[h] = compute_trading_plan(
+                bars,
+                symbol=history.metadata.symbol,
+                horizon=h,
+                min_rr=min_rr,
+                data_status=data_status,
+                metadata=meta,
+            )
+        except ValueError:
+            plans[h] = None
+
+    return {
+        "symbol": history.metadata.symbol,
+        "plans": plans,
     }
 
 

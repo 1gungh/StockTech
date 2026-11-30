@@ -1,6 +1,19 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../shared/widgets/charts/chart_models.dart';
 import '../../../market/presentation/providers/market_providers.dart';
+
+class ChartIntervalUnavailableException implements Exception {
+  final String message;
+
+  const ChartIntervalUnavailableException([
+    this.message = 'Interval tidak tersedia dari penyedia data',
+  ]);
+
+  @override
+  String toString() => message;
+}
 
 final stockInfoProvider =
     FutureProvider.family<Map<String, dynamic>, String>((ref, symbol) async {
@@ -16,23 +29,35 @@ final stockInfoProvider =
       return data;
     });
 
-final stockHistoryPeriodProvider =
-    StateProvider.family<String, String>((ref, symbol) => '3mo');
+final stockChartRangeProvider = StateProvider.family<ChartRange, String>(
+  (ref, symbol) => ChartRange.m3,
+);
 
-final stockHistoryProvider =
-    FutureProvider.family<Map<String, dynamic>, ({String symbol, String period})>(
+final stockOhlcvProvider =
+    FutureProvider.family<OhlcvResponse, ({String symbol, ChartRange range})>(
       (ref, request) async {
-        final response = await ref
-            .watch(marketDioProvider)
-            .get<Map<String, dynamic>>(
-              '/stocks/${Uri.encodeComponent(request.symbol)}/history',
-              queryParameters: {'period': request.period, 'interval': '1d'},
-            );
-        final data = response.data;
-        if (data == null) {
-          throw const FormatException('Data historis saham tidak tersedia.');
+        try {
+          final response = await ref
+              .watch(marketDioProvider)
+              .get<Map<String, dynamic>>(
+                '/charts/${Uri.encodeComponent(request.symbol)}/ohlcv',
+                queryParameters: {
+                  'range': request.range.apiValue,
+                  'interval': request.range.interval,
+                },
+              );
+          final data = response.data;
+          if (data == null) {
+            throw const FormatException('Data grafik saham tidak tersedia.');
+          }
+          return OhlcvResponse.fromJson(data);
+        } on DioException catch (e) {
+          final code = e.response?.statusCode;
+          if (code == 400 || code == 422) {
+            throw const ChartIntervalUnavailableException();
+          }
+          rethrow;
         }
-        return data;
       },
     );
 
@@ -46,6 +71,42 @@ final stockAnalysisProvider =
       final data = response.data;
       if (data == null) {
         throw const FormatException('Analisis saham tidak tersedia.');
+      }
+      return data;
+    });
+
+final stockNewsProvider =
+    FutureProvider.family<Map<String, dynamic>, String>((ref, symbol) async {
+      final response = await ref
+          .watch(marketDioProvider)
+          .get<Map<String, dynamic>>(
+            '/news',
+            queryParameters: {
+              'symbol': symbol.trim().toUpperCase(),
+              'limit': 10,
+            },
+          );
+      final data = response.data;
+      if (data == null) {
+        throw const FormatException('Berita saham tidak tersedia.');
+      }
+      return data;
+    });
+
+final stockDisclosuresProvider =
+    FutureProvider.family<Map<String, dynamic>, String>((ref, symbol) async {
+      final response = await ref
+          .watch(marketDioProvider)
+          .get<Map<String, dynamic>>(
+            '/disclosures',
+            queryParameters: {
+              'symbol': symbol.trim().toUpperCase(),
+              'limit': 10,
+            },
+          );
+      final data = response.data;
+      if (data == null) {
+        throw const FormatException('Keterbukaan informasi tidak tersedia.');
       }
       return data;
     });

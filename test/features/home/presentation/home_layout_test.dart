@@ -5,6 +5,7 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:stocktech/core/theme/app_theme.dart';
 import 'package:stocktech/features/home/presentation/pages/home_page.dart';
+import 'package:stocktech/features/home/presentation/widgets/market_news_section.dart';
 import 'package:stocktech/features/market/presentation/providers/market_providers.dart';
 
 void main() {
@@ -63,6 +64,9 @@ void main() {
                 'retrieved_at': '2026-11-29T13:00:00+07:00',
               },
             },
+          ),
+          latestMarketNewsProvider.overrideWith(
+            (ref) async => {'articles': const <Map<String, dynamic>>[]},
           ),
         ],
         child: MaterialApp(theme: AppTheme.darkTheme, home: const HomePage()),

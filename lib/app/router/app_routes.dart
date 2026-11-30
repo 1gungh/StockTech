@@ -19,7 +19,7 @@ abstract final class AppRoutes {
   static const watchlist = '/watchlist';
 
   // Supporting pages
-  static const profile = '/profile';
+  static const profile = '/home/profile';
   static const stockDetail = '/stock/:ticker';
 
   static String stock(String ticker) {

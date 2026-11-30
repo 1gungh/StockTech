@@ -9,10 +9,13 @@ import '../../../../core/theme/app_spacing.dart';
 import '../widgets/ai_sentiment_card.dart';
 import '../widgets/dashboard_header.dart';
 import '../widgets/ai_insights_section.dart';
+import '../widgets/market_news_section.dart';
 import '../widgets/market_summary_card.dart';
 import '../widgets/stock_search_bar.dart';
 import '../widgets/top_movers_section.dart';
+import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../market/presentation/providers/market_providers.dart';
+import '../../../profile/domain/entities/user_profile.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -30,6 +33,9 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final authUser = ref.watch(authControllerProvider).user;
+    final initials = computeAvatarInitials(authUser?.displayName);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -56,6 +62,7 @@ class HomePage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 DashboardHeader(
+                  initials: initials,
                   onProfileTap: () {
                     context.push(AppRoutes.profile);
                   },
@@ -81,6 +88,8 @@ class HomePage extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 const AiInsightsSection(),
+                const SizedBox(height: AppSpacing.xl),
+                const MarketNewsSection(),
                 const SizedBox(height: AppSpacing.xxl),
               ],
             ),

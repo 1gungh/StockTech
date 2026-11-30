@@ -7,11 +7,13 @@ import '../../../../core/theme/app_typography.dart';
 class DashboardHeader extends StatelessWidget {
   final VoidCallback onProfileTap;
   final VoidCallback onNotificationTap;
+  final String initials;
 
   const DashboardHeader({
     super.key,
     required this.onProfileTap,
     required this.onNotificationTap,
+    this.initials = 'IN',
   });
 
   @override
@@ -19,6 +21,7 @@ class DashboardHeader extends StatelessWidget {
     return Row(
       children: [
         InkWell(
+          key: const Key('home_profile_avatar'),
           onTap: onProfileTap,
           borderRadius: BorderRadius.circular(AppRadius.full),
           child: Container(
@@ -32,7 +35,7 @@ class DashboardHeader extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: Text(
-              'IN',
+              initials,
               style: AppTypography.heading3.copyWith(
                 color: AppColors.background,
                 fontSize: 14,

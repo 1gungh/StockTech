@@ -122,3 +122,61 @@ class GroqExplanationService:
                 "model": self._model,
                 "explanation": "Layanan AI Groq sedang tidak tersedia. Menampilkan hasil peringkat kuantitatif.",
             }
+
+    def explain_trading_plan(self, symbol: str, plan: dict[str, Any]) -> dict[str, Any]:
+        if not self._client:
+            return {
+                "ai_narrative_available": False,
+                "model": None,
+                "explanation": (
+                    "Konfigurasi GROQ_API_KEY belum tersedia di server. "
+                    "Menampilkan level harga, support/resistance, stop loss, dan target dari mesin kuantitatif."
+                ),
+            }
+
+        system_prompt = (
+            "Kamu adalah analis kuantitatif saham Indonesia (BEI) di StockTech. "
+            "Jelaskan hasil Trading Plan berikut dalam Bahasa Indonesia yang jelas dan terstruktur: "
+            "(1) alasan zona entry, (2) pentingnya zona support & resistance, (3) syarat konfirmasi & invalidasi, "
+            "(4) alasan penempatan stop loss dan target profit (TP1-TP3), serta (5) risiko utama dan keterbatasan. "
+            "ATURAN WAJIB: JANGAN PERNAH mengubah, menambah, atau mengarang angka harga, rasio R/R, atau status setup "
+            "di luar JSON yang diberikan. Tegaskan bahwa ini adalah informasi analitis, bukan jaminan keuntungan."
+        )
+
+        compact = {
+            "symbol": symbol,
+            "horizon": plan.get("horizon"),
+            "current_price": plan.get("current_price"),
+            "data_status": plan.get("data_status"),
+            "trend": plan.get("trend"),
+            "atr14": plan.get("atr14"),
+            "atr_pct": plan.get("atr_pct"),
+            "supports": plan.get("supports"),
+            "resistances": plan.get("resistances"),
+            "setup": plan.get("setup"),
+            "evidence": plan.get("evidence"),
+            "warnings": plan.get("warnings"),
+        }
+
+        try:
+            completion = self._client.chat.completions.create(
+                model=self._model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": f"Data Trading Plan terverifikasi:\n{json.dumps(compact, ensure_ascii=False)}"},
+                ],
+                temperature=0.2,
+                max_tokens=700,
+            )
+            return {
+                "ai_narrative_available": True,
+                "model": self._model,
+                "explanation": (completion.choices[0].message.content or "").strip(),
+            }
+        except Exception as exc:
+            logger.warning("Groq trading plan explanation failed: %s", exc)
+            return {
+                "ai_narrative_available": False,
+                "model": self._model,
+                "explanation": "Layanan AI Groq sedang tidak dapat dijangkau. Level harga kuantitatif tetap valid ditampilkan.",
+            }
